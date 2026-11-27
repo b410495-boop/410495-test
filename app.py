@@ -1,261 +1,79 @@
-
 import streamlit as st
-import json
-import os
-import numpy as np
-import matplotlib.pyplot as plt
-from pathlib import Path
+import pandas as pd
 
-# 網站設定
-st.set_page_config(
-    page_title="我的零用錢記帳本",
-    page_icon="💰",
-    layout="wide"
-)
+# 頁面基本設定
+st.set_page_config(page_title="班級飲料團購統計", page_icon="🧋", layout="centered")
 
-# 中文字型設定
-plt.rcParams['font.sans-serif'] = [
-    'Microsoft JhengHei',
-    'Noto Sans CJK TC',
-    'Arial Unicode MS',
-    'DejaVu Sans'
-]
-plt.rcParams['axes.unicode_minus'] = False
+st.title("🧋 班級飲料團購統計系統")
+st.markdown("請在下方填寫你的飲料訂單，送出後系統會自動統計總杯數與總金額！")
 
-FILE = Path("records.json")
+# 初始化 Session State 來儲存訂單資料（讓網頁重新整理時資料不會馬上不見）
+if "orders" not in st.session_state:
+    st.session_state.orders = []
 
+# --- 區塊 1：登記訂單表單 ---
+st.subheader("📝 登記新訂單")
+with st.form("order_form", clear_on_submit=True):
+    col1, col2 = st.columns(2)
+    with col1:
+        name = st.text_input("訂購人姓名 *", placeholder="例如：王小明")
+        drink = st.text_input("飲料品項 *", placeholder="例如：珍珠奶茶")
+        price = st.number_input("單價 (元) *", min_value=0, max_value=500, value=50, step=5)
+    with col2:
+        sugar = st.selectbox("甜度", ["正常糖", "少糖", "半糖", "微糖", "一分糖", "無糖"])
+        ice = st.selectbox("冰塊", ["正常冰", "少冰", "微冰", "去冰", "完全去冰", "溫", "熱"])
+        note = st.text_input("備註 (選填)", placeholder="例如：加椰果、波霸")
 
-# 讀取紀錄
-def load_records():
-    if not FILE.exists():
-        return []
+    submitted = st.form_submit_button("➕ 加入訂單", use_container_width=True)
 
-    try:
-        with open(FILE, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-
-        if isinstance(data, list):
-            return data
-
-        st.error("紀錄檔格式不正確，請檢查 records.json")
-        return []
-
-    except (json.JSONDecodeError, OSError):
-        st.error("讀取紀錄失敗，請檢查 records.json")
-        return []
-
-
-# 儲存紀錄
-def save_records(records):
-    try:
-        with open(FILE, 'w', encoding='utf-8') as f:
-            json.dump(
-                records,
-                f,
-                ensure_ascii=False,
-                indent=2
-            )
-        return True
-
-    except OSError as e:
-        st.error(f"儲存失敗：{e}")
-        return False
-
-
-# 標題
-st.title('💰 我的零用錢記帳本')
-st.write('記錄每天的收入與支出，掌握自己的小金庫！')
-
-# 讀取資料
-records = load_records()
-
-# 清空紀錄
-if st.button('🗑️ 清空所有紀錄'):
-    if FILE.exists():
-        try:
-            FILE.unlink()
-        except OSError as e:
-            st.error(f"清空失敗：{e}")
+    if submitted:
+        if not name.strip() or not drink.strip():
+            st.error("⚠️ 「姓名」與「飲料品項」為必填欄位，請重新輸入！")
         else:
-            st.success("紀錄已清空！")
-            st.rerun()
-    else:
-        st.info("目前沒有任何紀錄")
+            st.session_state.orders.append({
+                "姓名": name.strip(),
+                "飲料品項": drink.strip(),
+                "甜度": sugar,
+                "冰塊": ice,
+                "金額": price,
+                "備註": note.strip()
+            })
+            st.success(f"✅ 已成功加入 {name} 的「{drink}」！")
 
 st.divider()
 
-# 新增紀錄
-st.subheader('📝 新增記帳紀錄')
+# --- 區塊 2：統計數據與訂單明細 ---
+st.subheader("📊 團購統計與明細")
 
-with st.form('add_form', clear_on_submit=True):
+if len(st.session_state.orders) > 0:
+    df = pd.DataFrame(st.session_state.orders)
 
-    date = st.date_input('日期')
+    # 計算總杯數與總金額
+    total_cups = len(df)
+    total_amount = df["金額"].sum()
 
-    kind = st.radio(
-        '收入還是支出？',
-        ['支出', '收入'],
-        horizontal=True
-    )
+    # 顯示數據卡片
+    m1, m2 = st.columns(2)
+    m1.metric("🥤 總杯數", f"{total_cups} 杯")
+    m2.metric("💰 總金額", f"${total_amount} 元")
 
-    category = st.selectbox(
-        '類別',
-        ['飲食', '交通', '娛樂', '文具', '零用錢', '吃答辯', '購買男童','皮炎派對','玩答辯']
-    )
+    # 顯示訂單表格
+    st.dataframe(df, use_container_width=True)
 
-    item = st.text_input(
-        '項目',
-        placeholder='例如：珍奶'
-    )
-
-    amount = st.number_input(
-        '金額',
-        min_value=0,
-        step=10
-    )
-
-    submitted = st.form_submit_button('記下來')
-
-if submitted:
-
-    if item.strip() == '' or amount <= 0:
-        st.error('項目和金額都要填喔！')
-
-    else:
-        new_record = {
-            '日期': str(date),
-            '收支': kind,
-            '類別': category,
-            '項目': item.strip(),
-            '金額': int(amount)
-        }
-
-        records.append(new_record)
-
-        if save_records(records):
-            st.success(f'已記下：{item} {amount} 元')
-            st.rerun()
-
-st.divider()
-
-# 統計收入和支出
-income = sum(
-    r['金額'] for r in records
-    if r['收支'] == '收入'
-)
-
-expense = sum(
-    r['金額'] for r in records
-    if r['收支'] == '支出'
-)
-
-balance = income - expense
-
-# 顯示統計
-st.subheader('📊 我的財務統計')
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric('💵 總收入', f'{income:,} 元')
-col2.metric('💸 總支出', f'{expense:,} 元')
-col3.metric('💰 目前餘額', f'{balance:,} 元')
-
-st.divider()
-
-# 記帳明細
-st.subheader('📋 記帳明細')
-
-if records:
-    st.dataframe(
-        records,
-        use_container_width=True,
-        hide_index=True
-    )
-else:
-    st.info('目前還沒有記帳紀錄，快來新增第一筆吧！')
-
-st.divider()
-
-# 圖一：各類別支出圓餅圖
-st.subheader('🥧 錢都花到哪裡去了？')
-
-totals = {}
-
-for r in records:
-    if r['收支'] == '支出':
-        category = r['類別']
-        totals[category] = (
-            totals.get(category, 0) + r['金額']
+    # 進階小功能：下載 CSV 與清除資料
+    col_btn1, col_btn2 = st.columns(2)
+    with col_btn1:
+        csv = df.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            label="📥 下載訂單明細 (CSV)",
+            data=csv,
+            file_name="class_drink_orders.csv",
+            mime="text/csv",
+            use_container_width=True
         )
-
-if totals and sum(totals.values()) > 0:
-
-    fig, ax = plt.subplots(figsize=(7, 5))
-
-    ax.pie(
-        list(totals.values()),
-        labels=list(totals.keys()),
-        autopct='%1.1f%%',
-        startangle=90
-    )
-
-    ax.set_title('各類別支出比例')
-
-    st.pyplot(fig)
-    plt.close(fig)
-
+    with col_btn2:
+        if st.button("🗑️ 清空所有訂單", type="secondary", use_container_width=True):
+            st.session_state.orders = []
+            st.rerun()
 else:
-    st.info('還沒有支出記錄')
-
-st.divider()
-
-# 圖二：餘額變化折線圖
-st.subheader('📈 餘額變化')
-
-if records:
-
-    records_sorted = sorted(
-        records,
-        key=lambda r: r['日期']
-    )
-
-    changes = []
-
-    for r in records_sorted:
-
-        if r['收支'] == '收入':
-            changes.append(r['金額'])
-        else:
-            changes.append(-r['金額'])
-
-    balance_history = np.cumsum(changes)
-
-    fig, ax = plt.subplots(figsize=(9, 5))
-
-    ax.plot(
-        range(1, len(balance_history) + 1),
-        balance_history,
-        marker='o',
-        color='blue',
-        linewidth=2
-    )
-
-    ax.axhline(
-        0,
-        color='red',
-        linewidth=1
-    )
-
-    ax.set_title('每筆記帳後的餘額')
-    ax.set_xlabel('第幾筆')
-    ax.set_ylabel('餘額（元）')
-    ax.grid(True, alpha=0.3)
-
-    st.pyplot(fig)
-    plt.close(fig)
-
-else:
-    st.info('新增紀錄後，就會顯示餘額變化！')
-
-# 頁尾
-st.divider()
-st.caption('💰 我的零用錢記帳本｜每天記帳，學會理財！')
+    st.info("目前還沒有任何訂單，快來當第一個點飲料的人吧！")
